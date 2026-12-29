@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC 15m Kalshi Signal Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#131b2e;--line:#293650;--muted:#9ba9c2;--text:#edf3ff;--green:#36d399;--red:#fb7185;--amber:#fbbf24;--blue:#7dd3fc}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#101a30);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1080px;margin:auto;padding:24px 16px 48px}.top{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:clamp(24px,4vw,36px);margin:0}.sub,.muted{color:var(--muted)}.sub{margin:5px 0 18px}
+.pill{border:1px solid var(--line);padding:6px 10px;border-radius:99px;color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.card{background:rgba(19,27,46,.95);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}.value{font-size:clamp(20px,3vw,29px);font-weight:750;margin-top:6px;overflow-wrap:anywhere}
+.signal{font-size:30px;font-weight:850;letter-spacing:.02em}.up{color:var(--green)}.down{color:var(--red)}.wait{color:var(--amber)}
+.two{display:grid;grid-template-columns:1.25fr .75fr;gap:12px}.row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #202c43}.row:last-child{border:0}
+button{background:#243653;color:var(--text);border:1px solid #405779;border-radius:10px;padding:10px 14px;font-weight:650;cursor:pointer}button:hover{background:#304767}
+button.primary{background:#155e75;border-color:#0e7490}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input{background:#0b1324;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;width:92px}
+.small{font-size:12px;color:var(--muted)}.notice{border-left:3px solid var(--amber);padding:10px 12px;background:#211d13;border-radius:6px;color:#f7dfaa;margin:12px 0}
+.good{border-left-color:var(--green);background:#10251f;color:#c9f7e6}.bad{border-left-color:var(--red);background:#2a1720;color:#ffd5dd}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+footer{margin-top:18px;color:var(--muted);font-size:12px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<div class="top"><div><h1>BTC 15-minute Signal Lab</h1><div class="sub">Read-only Kalshi market monitor · paper-trading mode · $5 max exposure</div></div><div class="pill" id="connection">Connecting…</div></div>
+<div class="notice">Prototype limitation: this version reads Kalshi's public market and order-book data. It does <b>not</b> receive the CF Benchmarks BRTI index stream or the opening/closing 60-second averages. Its probability is a market-based heuristic, not an independently validated BTC forecast. Treat every signal as experimental.</div>
+<div class="controls"><button class="primary" id="refresh">Refresh now</button><button id="toggle">Pause updates</button><span class="small">Auto-refresh every 10 seconds · no account login or API key</span></div>
+<section class="grid">
+ <div class="card"><div class="label">Current signal</div><div id="signal" class="signal wait">NO TRADE</div><div id="reason" class="small">Waiting for live data…</div></div>
+ <div class="card"><div class="label">Estimated YES probability</div><div id="prob" class="value">—</div><div class="small">Heuristic, not calibrated</div></div>
+ <div class="card"><div class="label">Kalshi YES market midpoint</div><div id="mid" class="value">—</div><div class="small">Derived from best bid/ask</div></div>
+ <div class="card"><div class="label">Time remaining</div><div id="remaining" class="value">—</div><div class="small" id="close">Market close: —</div></div>
+</section>
+<div class="two">
+ <section class="card"><h2 style="margin:0 0 12px;font-size:18px">Live market</h2>
+  <div class="row"><span class="muted">Market ticker</span><b id="ticker">—</b></div>
+  <div class="row"><span class="muted">Target / floor strike</span><b id="strike">—</b></div>
+  <div class="row"><span class="muted">YES bid / ask</span><b id="yesba">—</b></div>
+  <div class="row"><span class="muted">NO bid / ask</span><b id="noba">—</b></div>
+  <div class="row"><span class="muted">Order-book imbalance</span><b id="imbalance">—</b></div>
+  <div class="row"><span class="muted">Market spread</span><b id="spread">—</b></div>
+  <div class="row"><span class="muted">Last update</span><b id="updated">—</b></div>
+ </section>
+ <section class="card"><h2 style="margin:0 0 12px;font-size:18px">Risk & settings</h2>
+  <div class="row"><span class="muted">Maximum stake</span><b>$5.00</b></div>
+  <div class="row"><span class="muted">Minimum model probability</span><b>70%</b></div>
+  <div class="row"><span class="muted">Minimum edge vs executable ask</span><b>5 percentage points</b></div>
+  <div class="row"><span class="muted">Signal status</span><b id="status">Waiting</b></div>
+  <div class="row"><span class="muted">Paper record</span><b id="record">0 graded · 0% accuracy</b></div>
+  <p class="small">No orders are sent. Do not increase the stake based on a short winning streak.</p>
+ </section>
+</div>
+<section class="card" style="margin-top:12px"><h2 style="margin:0 0 8px;font-size:18px">Signal logic</h2>
+<p class="small">This prototype starts with Kalshi's own YES midpoint as the market prior. It adjusts that prior slightly using the change in the YES midpoint across refreshes and the visible order-book imbalance. It only flags a side when the estimate reaches 70%, the estimated edge over the executable ask is at least 5 points, the spread is no more than 8 points, and there are at least 90 seconds left. Otherwise it says NO TRADE. These thresholds are safeguards, not evidence of an advantage.</p>
+<div class="row"><span class="muted">Model confidence</span><b id="confidence">—</b></div><div class="row"><span class="muted">Estimated edge (YES / NO)</span><b id="edge">—</b></div><div class="row"><span class="muted">Data quality</span><b id="quality">Not yet checked</b></div>
+</section>
+<section class="card" style="margin-top:12px"><h2 style="margin:0 0 8px;font-size:18px">Paper-trade log</h2><div class="small" style="margin-bottom:8px">A signal is recorded only once per market. Results are graded after Kalshi marks the market settled; refreshes do not create duplicate entries.</div>
+<div style="overflow:auto"><table><thead><tr><th>Market</th><th>Signal</th><th>Model prob.</th><th>Entry ask</th><th>Outcome</th></tr></thead><tbody id="log"><tr><td colspan="5" class="muted">No signals recorded yet.</td></tr></tbody></table></div>
+</section>
+<footer>Data source: Kalshi public Trade API. Market terms control settlement. This dashboard is informational only, does not place trades, and does not promise accuracy. If API requests are blocked by browser CORS or network policy, run it through a local proxy/server rather than entering account credentials here.</footer>
+</main>
+<script>
+const API='https://api.elections.kalshi.com/trade-api/v2';
+const SERIES='KXBTC15M', POLL_MS=10000;
+let running=true,timer=null,previousMid=null,previousTicker=null,log=[];
+const $=id=>document.getElementById(id);
+const fmtPct=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'—';
+const dollars=x=>Number.isFinite(x)?'$'+x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
+function setText(id,v){$(id).textContent=v}
+async function get(path){const r=await fetch(API+path,{cache:'no-store'});if(!r.ok)throw new Error('Kalshi API returned HTTP '+r.status);return r.json()}
+function best(levels){if(!Array.isArray(levels)||!levels.length)return null;return Math.max(...levels.map(x=>Number(x[0])).filter(Number.isFinite))}
+function size(levels){return (levels||[]).reduce((s,x)=>s+Number(x[1]||0),0)}
+function fmtCents(x){return x==null?'—':(x*100).toFixed(1)+'¢'}
+function renderLog(){const rows=log.slice(-12).reverse();$('log').innerHTML=rows.length?rows.map(x=>`<tr><td>${x.ticker}</td><td>${x.side}</td><td>${fmtPct(x.prob)}</td><td>${fmtCents(x.ask)}</td><td>${x.result||'Pending'}</td></tr>`).join(''):'<tr><td colspan="5" class="muted">No signals recorded yet.</td></tr>';const graded=log.filter(x=>x.result);const wins=graded.filter(x=>x.result===x.side).length;setText('record',`${graded.length} graded · ${graded.length?(wins/graded.length*100).toFixed(1):'0'}% accuracy`)}
+function chooseMarket(markets){const now=Date.now();return (markets||[]).filter(m=>m.status==='open'&&m.close_time&&Date.parse(m.close_time)>now).sort((a,b)=>Date.parse(a.close_time)-Date.parse(b.close_time))[0]||null}
+function signal(prob,yesAsk,noAsk,spread,imbalance,secondsLeft){
+ const yesEdge=prob-yesAsk,noProb=1-prob,noEdge=noProb-noAsk;
+ if(secondsLeft<90)return {side:'NO TRADE',reason:'Too close to settlement (<90 seconds).',edge:Math.max(yesEdge,noEdge)};
+ if(spread==null||spread>.08)return {side:'NO TRADE',reason:'Spread is too wide or book is incomplete.',edge:Math.max(yesEdge,noEdge)};
+ if(prob>=.70&&yesEdge>=.05)return {side:'UP / YES',reason:'Model threshold and estimated edge both met.',edge:yesEdge};
+ if(noProb>=.70&&noEdge>=.05)return {side:'DOWN / NO',reason:'Model threshold and estimated edge both met.',edge:noEdge};
+ return {side:'NO TRADE',reason:'Probability or edge threshold not met.',edge:Math.max(yesEdge,noEdge)};
+}
+async function refresh(){
+ try{
+  const data=await get(`/markets?series_ticker=${SERIES}&status=open&limit=20`);
+  const m=chooseMarket(data.markets);
+  if(!m)throw new Error('No currently open KXBTC15M market was returned.');
+  const ob=await get(`/markets/${encodeURIComponent(m.ticker)}/orderbook`);
+  const book=ob.orderbook_fp||ob.orderbook||{};
+  const yb=best(book.yes_dollars||book.yes||[]),nb=best(book.no_dollars||book.no||[]);
+  const yesAsk=nb==null?null:1-nb, noAsk=yb==null?null:1-yb;
+  if(yb==null||nb==null||yesAsk==null||noAsk==null)throw new Error('Order book is empty or incomplete.');
+  const mid=(yb+yesAsk)/2,spread=yesAsk-yb;
+  const ys=size(book.yes_dollars||book.yes||[]),ns=size(book.no_dollars||book.no||[]);
+  const imbalance=(ys+ns)>0?(ys-ns)/(ys+ns):0;
+  const delta=previousTicker===m.ticker&&previousMid!=null?mid-previousMid:0;
+  // Small bounded adjustments only: market midpoint remains the dominant prior.
+  const momentum=Math.max(-.035,Math.min(.035,delta*1.5));
+  const bookAdj=Math.max(-.02,Math.min(.02,imbalance*.02));
+  const prob=Math.max(.02,Math.min(.98,mid+momentum+bookAdj));
+  const closeMs=Date.parse(m.close_time),secondsLeft=Math.max(0,Math.floor((closeMs-Date.now())/1000));
+  const s=signal(prob,yesAsk,noAsk,spread,imbalance,secondsLeft);
+  const strike=Number(m.floor_strike);
+  setText('ticker',m.ticker);setText('strike',Number.isFinite(strike)&&strike>0?dollars(strike):'Not posted');
+  setText('yesba',fmtCents(yb)+' / '+fmtCents(yesAsk));setText('noba',fmtCents(nb)+' / '+fmtCents(noAsk));
+  setText('imbalance',(imbalance*100).toFixed(1)+'% (bid depth)');setText('spread',fmtPct(spread));
+  setText('mid',fmtPct(mid));setText('prob',fmtPct(prob));setText('remaining',`${Math.floor(secondsLeft/60)}m ${secondsLeft%60}s`);
+  setText('close', 'Market close: '+new Date(closeMs).toLocaleTimeString());
+  setText('updated',new Date().toLocaleTimeString());setText('confidence',fmtPct(Math.max(prob,1-prob)));
+  setText('edge',fmtPct(prob-yesAsk)+' / '+fmtPct((1-prob)-noAsk));
+  setText('quality',m.floor_strike?'Market + order book received; BRTI feed not connected.':'Strike not yet posted; low quality.');
+  setText('status',s.side);setText('reason',s.reason);
+  $('signal').textContent=s.side;$('signal').className='signal '+(s.side==='UP / YES'?'up':s.side==='DOWN / NO'?'down':'wait');
+  setText('connection','Live · refreshed '+new Date().toLocaleTimeString());
+  if(previousTicker!==m.ticker){previousMid=null;previousTicker=m.ticker}
+  if(s.side!=='NO TRADE'&&!log.some(x=>x.ticker===m.ticker)){
+    log.push({ticker:m.ticker,side:s.side==='UP / YES'?'UP / YES':'DOWN / NO',prob:s.side==='UP / YES'?prob:1-prob,ask:s.side==='UP / YES'?yesAsk:noAsk,result:null});
+  }
+  previousMid=mid;
+  // Grade prior paper calls using their market's settled result when available.
+  for(const item of log.filter(x=>!x.result)){
+   try{const q=await get(`/markets/${encodeURIComponent(item.ticker)}`);const result=q.market?.result;if(result==='yes'||result==='no'){item.result=((item.side==='UP / YES'&&result==='yes')||(item.side==='DOWN / NO'&&result==='no'))?item.side:'LOSS'}}
+   catch(e){}
+  }
+  renderLog();
+ }catch(e){setText('connection','Data unavailable');setText('quality','Feed error');setText('reason',e.message+' Signal disabled.');setText('status','NO TRADE');$('signal').textContent='NO TRADE';$('signal').className='signal wait';}
+}
+function start(){if(timer)clearInterval(timer);refresh();timer=setInterval(()=>{if(running)refresh()},POLL_MS)}
+$('refresh').onclick=refresh;
+$('toggle').onclick=()=>{running=!running;$('toggle').textContent=running?'Pause updates':'Resume updates';if(running)refresh()};
+start();
+</script></body></html>
